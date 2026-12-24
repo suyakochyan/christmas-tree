@@ -1437,13 +1437,14 @@
     // 旋转惯性：手移动也可旋转星河
     if (!camRunning) {
       if (activePtrs.size === 0) {
-        rotVel *= 0.95;
-        if (performance.now() - lastInteract > 2400) rotVel += (0.12 - rotVel) * 0.04;
+        var frameF = Math.min(2.5, Math.max(0.2, dt * 60));
+        rotVel *= Math.pow(0.95, frameF);
+        if (performance.now() - lastInteract > 2400) rotVel += (0.0026 - rotVel) * (1 - Math.pow(0.96, frameF));
       }
     } else {
-      rotVel += (handRotVel - rotVel) * 0.08;
+      rotVel += (handRotVel - rotVel) * (1 - Math.pow(0.92, frameF));
     }
-    rotYCur += rotVel;
+    rotYCur += rotVel * frameF;
 
     partMat.uniforms.uTime.value = time;
     partMat.uniforms.uGather.value = 1 - opennessCur;
