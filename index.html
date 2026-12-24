@@ -191,14 +191,17 @@
   /* 照片大图 */
   #photoMask { z-index: 65; flex-direction: column; }
   #lightPhotoWrap { position: relative; width: min(86vw, 380px); background: #fffaf2; padding: 10px 10px 18px; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.65); }
-  #lightPhoto { width: 100%; display: block; border-radius: 6px; }
+  #lightPhoto { width: 100%; display: block; border-radius: 6px; -webkit-touch-callout: default; }
+  #lightPhotoWrap { -webkit-user-select: text; user-select: text; }
+  #photoMask .btn-row { flex-wrap: wrap; }
+  #photoMask .btn-row button { flex: 1 1 30%; min-width: 104px; }
   #lightCap { text-align: center; color: #5b3b28; font-size: 15px; font-family: "Songti SC", "STSong", serif; margin-top: 12px; }
   #lightWish { text-align: center; color: #7c5640; font-size: 13px; margin-top: 6px; line-height: 1.6; white-space: pre-wrap; }
   .light-tip { color: rgba(255, 236, 205, .82); font-size: 13px; margin: 18px 0 12px; }
 
   /* 海报预览 */
-  #posterModal { flex-direction: column; }
-  #posterImg { width: min(80vw, 340px); max-height: 68vh; object-fit: contain; border-radius: 16px; box-shadow: 0 20px 50px rgba(0,0,0,.6); }
+  #posterModal { flex-direction: column; z-index: 70; }
+  #posterImg { width: min(78vw, 330px); max-height: 60vh; object-fit: contain; border-radius: 16px; box-shadow: 0 20px 50px rgba(0,0,0,.6); }
 
   /* 顶部短提示 */
   #miniToast {
@@ -295,11 +298,15 @@
     <div id="lightCap"></div>
     <div id="lightWish"></div>
   </div>
-  <div class="light-tip">点下方按钮返回，或继续「捏合」切换下一张</div>
+  <div class="light-tip">长按大图可保存到相册，也可以切换照片或生成合照海报</div>
   <div class="btn-row" style="width:min(86vw,380px);margin-top:0">
     <button class="primary" id="prevPhotoBtn">上一张</button>
     <button id="nextPhotoBtn">下一张</button>
     <button id="closePhotoBtn">返回星河</button>
+  </div>
+  <div class="btn-row" style="width:min(86vw,380px);margin-top:10px">
+    <button id="savePhotoBtn">💾 保存这张</button>
+    <button class="primary" id="photoPosterBtn">🎁 生成合照海报</button>
   </div>
 </div>
 
@@ -308,7 +315,8 @@
   <img id="posterImg" alt="圣诞海报">
   <div class="light-tip">📌 长按上方图片「保存图片」到手机相册</div>
   <div class="btn-row" style="width:min(80vw,340px);margin-top:0">
-    <button class="primary" id="closePosterBtn">返回继续玩</button>
+    <button class="primary" id="downloadPosterBtn">💾 保存海报</button>
+    <button id="closePosterBtn">返回</button>
   </div>
 </div>
 
@@ -815,6 +823,181 @@
   document.getElementById('prevPhotoBtn').addEventListener('click', function () { openLightbox(lightIndex - 1); });
   document.getElementById('nextPhotoBtn').addEventListener('click', function () { openLightbox(lightIndex + 1); });
   document.getElementById('closePhotoBtn').addEventListener('click', function () { document.getElementById('photoMask').classList.remove('open'); });
+
+  // ---------------- 合照保存 / 合照海报（全部本地合成，不上传服务器） ----------------
+  function downloadDataUrl(href, filename) {
+    var a = document.createElement('a');
+    a.href = href;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 400);
+  }
+
+  document.getElementById('savePhotoBtn').addEventListener('click', function () {
+    var d = photoData[lightIndex];
+    if (!d) return;
+    try {
+      downloadDataUrl(d.src, 'christmas-photo-' + (lightIndex + 1) + '.jpg');
+      showToast('若没有自动保存，请长按大图选择「保存图片」');
+    } catch (e) {
+      showToast('请长按上方大图，选择「保存图片」');
+    }
+  });
+
+  function canvasRoundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  function wrapCanvasText(g, text, maxWidth) {
+    var lines = [], cur = '';
+    String(text || '').split('').forEach(function (ch) {
+      if (ch === '\n') { lines.push(cur); cur = ''; return; }
+      if (cur && g.measureText(cur + ch).width > maxWidth) { lines.push(cur); cur = ch; }
+      else cur += ch;
+    });
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  function buildPhotoPoster(d, done) {
+    var W = 900, H = 1300;
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var g = cv.getContext('2d');
+
+    var bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#1b1440');
+    bg.addColorStop(0.55, '#3a1738');
+    bg.addColorStop(1, '#5c1f2e');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+
+    var glow = g.createRadialGradient(W / 2, 430, 60, W / 2, 430, 580);
+    glow.addColorStop(0, 'rgba(255,214,150,.28)');
+    glow.addColorStop(1, 'rgba(255,214,150,0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, W, H);
+
+    for (var i = 0; i < 90; i++) {
+      var px = (((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1 * W;
+      var py = (((Math.sin(i * 78.233) * 12543.123) % 1) + 1) % 1 * H;
+      var pr = 1.5 + ((i * 7) % 5);
+      g.globalAlpha = 0.22 + ((i * 13) % 50) / 110;
+      g.fillStyle = '#fff4e0';
+      g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+
+    g.strokeStyle = 'rgba(255,220,170,.55)';
+    g.lineWidth = 2;
+    canvasRoundRect(g, 30, 30, W - 60, H - 60, 26);
+    g.stroke();
+
+    g.textAlign = 'center';
+    g.fillStyle = '#ffe9c2';
+    g.shadowColor = 'rgba(255,200,120,.8)';
+    g.shadowBlur = 24;
+    g.font = 'italic 62px "Times New Roman", Georgia, serif';
+    g.fillText('Merry Christmas', W / 2, 98);
+    g.shadowBlur = 0;
+
+    var cardX = 90, cardY = 140, cardW = 720, cardH = 780;
+    var imgX = 110, imgY = 160, imgS = 680;
+
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,.45)';
+    g.shadowBlur = 34;
+    g.shadowOffsetY = 14;
+    g.fillStyle = '#fffaf2';
+    canvasRoundRect(g, cardX, cardY, cardW, cardH, 16);
+    g.fill();
+    g.restore();
+
+    var img = new Image();
+    img.onload = function () {
+      g.save();
+      canvasRoundRect(g, imgX, imgY, imgS, imgS, 8);
+      g.clip();
+      var ir = img.width / img.height, tr = 1, sx, sy, sw, sh;
+      if (ir > tr) {
+        sh = img.height; sw = sh * tr;
+        sx = (img.width - sw) / 2; sy = 0;
+      } else {
+        sw = img.width; sh = sw / tr;
+        sx = 0; sy = (img.height - sh) / 2;
+      }
+      g.drawImage(img, sx, sy, sw, sh, imgX, imgY, imgS, imgS);
+      g.restore();
+
+      var cap = d.cap || '圣诞快乐';
+      g.fillStyle = '#5b3b28';
+      g.font = '30px "Songti SC","STSong","SimSun",serif';
+      if (g.measureText(cap).width > 640) {
+        while (cap.length > 1 && g.measureText(cap + '…').width > 640) cap = cap.slice(0, -1);
+        cap += '…';
+      }
+      g.fillText(cap, W / 2, 894);
+
+      var msg = state.msg || '圣诞快乐，平安喜乐';
+      g.fillStyle = '#ffe9d2';
+      g.font = '28px "Songti SC","STSong","SimSun",serif';
+      var lines = wrapCanvasText(g, msg, 720);
+      if (lines.length > 5) {
+        lines = lines.slice(0, 5);
+        var last = lines[4];
+        while (last.length > 1 && g.measureText(last + '…').width > 720) last = last.slice(0, -1);
+        lines[4] = last + '…';
+      }
+      var my = 982;
+      lines.forEach(function (ln, idx) { g.fillText(ln, W / 2, my + idx * 40); });
+
+      if (state.from) {
+        g.fillStyle = 'rgba(255,224,180,.92)';
+        g.font = '26px "Songti SC","STSong","SimSun",serif';
+        g.fillText('—— ' + state.from, W / 2, 1202);
+      }
+      g.fillStyle = 'rgba(255,236,205,.55)';
+      g.font = '18px sans-serif';
+      g.fillText('CHRISTMAS STARDUST · 专属合照海报', W / 2, 1252);
+
+      done(cv.toDataURL('image/jpeg', 0.92));
+    };
+    img.onerror = function () { showToast('照片读取失败，请换一张试试'); };
+    img.src = d.src;
+  }
+
+  document.getElementById('photoPosterBtn').addEventListener('click', function () {
+    var d = photoData[lightIndex];
+    if (!d) return;
+    document.getElementById('photoMask').classList.remove('open');
+    showToast('正在生成合照海报…');
+    buildPhotoPoster(d, function (url) {
+      var posterImg = document.getElementById('posterImg');
+      posterImg.src = url;
+      document.querySelector('#posterModal .light-tip').textContent = '📌 长按海报可保存到相册，再发给微信好友或朋友圈';
+      document.getElementById('posterModal').classList.add('open');
+      playChime(true);
+    });
+  });
+
+  document.getElementById('downloadPosterBtn').addEventListener('click', function () {
+    var src = document.getElementById('posterImg').src;
+    if (!src || src.indexOf('data:image/') !== 0) {
+      showToast('请先生成海报');
+      return;
+    }
+    var ext = src.indexOf('data:image/png') === 0 ? 'png' : 'jpg';
+    downloadDataUrl(src, 'christmas-poster.' + ext);
+    showToast('若没有自动下载，请长按海报选择「保存图片」');
+  });
 
   // ---------------- Web Audio 音乐盒（圣诞旋律） ----------------
   var audioCtx = null, musicTimer = null, noteStep = 0;
