@@ -1,0 +1,29 @@
+name: slow-rotation-patch
+on:
+  push:
+    paths:
+      - '.speed-trigger'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Apply rotation patch
+        run: node patch-speed.cjs
+      - name: Commit patched page
+        run: |
+          git config user.name "suyakochyan"
+          git config user.email "gm4pbgnwwj@private.icloud.com"
+          git add index.html
+          if git diff --staged --quiet; then
+            echo "No changes"
+          else
+            git commit -m "fix: slow down idle galaxy/tree rotation"
+            git push origin HEAD:main
+          fi
